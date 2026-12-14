@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>사진에 글자 넣기</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: Pretendard, system-ui, sans-serif; color: #222; background: #fff; display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid #eee; }
+  header h1 { font-size: 16px; margin: 0; }
+  .primary { background: #222; color: #fff; border: 0; border-radius: 20px; padding: 9px 18px; font-size: 15px; font-weight: 600; font-family: inherit; }
+
+  /* 미리보기: 항상 위에 보임 */
+  .stage { flex: 0 0 auto; display: flex; justify-content: center; align-items: center; background: #f4f4f4; padding: 8px; height: 46dvh; }
+  canvas { max-width: 100%; max-height: 100%; touch-action: none; cursor: move; box-shadow: 0 1px 6px rgba(0,0,0,.15); }
+
+  /* 탭 */
+  nav { display: flex; border-bottom: 1px solid #eee; }
+  nav button { flex: 1; border: 0; background: none; padding: 11px 0; font-size: 14px; font-family: inherit; color: #999; border-bottom: 2px solid transparent; }
+  nav button.on { color: #222; font-weight: 700; border-bottom-color: #222; }
+  .panels { flex: 1 1 auto; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .panel { display: none; }
+  .panel.on { display: block; }
+
+  .lbl { font-size: 13px; color: #666; margin: 12px 0 6px; font-weight: 600; }
+  .lbl:first-child { margin-top: 0; }
+  textarea, select, input[type=number] { width: 100%; font-size: 16px; padding: 10px; border: 1px solid #ddd; border-radius: 8px; font-family: inherit; background: #fff; }
+  .row { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; }
+  .row > span:first-child { width: 64px; flex: none; color: #555; }
+  .row input[type=range] { flex: 1; }
+  .row input[type=color] { width: 44px; height: 34px; border: 1px solid #ddd; border-radius: 6px; padding: 2px; background: #fff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { padding: 9px 12px; font-size: 14px; border: 1px solid #ddd; background: #fff; border-radius: 18px; font-family: inherit; color: #222; }
+  .chips button.on { background: #222; color: #fff; border-color: #222; }
+  .bigbtn { display: block; width: 100%; padding: 14px; border: 1.5px dashed #bbb; border-radius: 10px; text-align: center; font-size: 15px; color: #444; background: #fafafa; }
+  .bigbtn input { display: none; }
+  .hint { color: #999; font-size: 12px; line-height: 1.5; }
+
+  /* 글꼴 목록: 내 문구를 각 글꼴로 보여줌 */
+  #fontList { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .fcard { border: 1px solid #e5e5e5; border-radius: 10px; padding: 10px 12px; background: #8f8278; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.4); cursor: pointer; }
+  .fcard .sample { font-size: 24px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 31px; }
+  .fcard .name { font-family: Pretendard, sans-serif; font-size: 11px; opacity: .85; margin-top: 2px; text-shadow: none; }
+  .fcard.on { outline: 3px solid #222; outline-offset: 1px; }
+  #emojis { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
+  #emojis button { font-size: 20px; height: 44px; background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 0; font-family: Pretendard, 'Apple Color Emoji', 'Segoe UI Emoji', sans-serif; color: #222; }
+  #presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  #presets button { height: 48px; font-size: 13px; border: 1px solid #ddd; background: #fff; border-radius: 8px; font-family: inherit; color: #222; }
+  #presets button.on { background: #222; color: #fff; }
+  .xy { display: flex; gap: 10px; }
+  .xy label { flex: 1; font-size: 13px; color: #555; }
+
+  /* 넓은 화면: 왼쪽 미리보기, 오른쪽 설정 */
+  @media (min-width: 900px) {
+    body { display: grid; grid-template-columns: 1fr 440px; grid-template-rows: auto auto 1fr; height: 100vh; }
+    header { grid-column: 1 / 3; }
+    .stage { grid-row: 2 / 4; height: auto; }
+    nav { grid-column: 2; }
+    .panels { grid-column: 2; border-left: 1px solid #eee; }
+    #fontList { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>사진에 글자 넣기</h1>
+  <button class="primary" id="download">저장</button>
+</header>
+
+<div class="stage"><canvas id="canvas" width="1080" height="1350"></canvas></div>
+
+<nav id="tabs">
+  <button data-p="p-photo" class="on">사진</button>
+  <button data-p="p-text">글자</button>
+  <button data-p="p-font">글꼴</button>
+  <button data-p="p-style">꾸미기</button>
+  <button data-p="p-pos">위치</button>
+</nav>
+
+<div class="panels">
+  <section class="panel on" id="p-photo">
+    <label class="bigbtn">📷 사진 고르기<input type="file" id="file" accept="image/*"></label>
+    <div class="lbl">인스타 크기</div>
+    <div class="chips" id="ratios">
+      <button data-v="1350" class="on">피드 4:5</button>
+      <button data-v="1080">정사각 1:1</button>
+      <button data-v="1920">스토리·릴스 9:16</button>
+      <button data-v="566">가로 1.91:1</button>
+    </div>
+    <p class="hint">가로 1080px 기준으로 저장돼요. 사진은 비율에 꽉 차게 맞추고 남는 부분은 가운데 기준으로 잘라요.<br>사진은 서버로 올라가지 않고 내 폰 안에서만 처리돼요.</p>
+  </section>
+
+  <section class="panel" id="p-text">
+    <div class="lbl">큰 글씨 (제목)</div>
+    <textarea id="text" rows="2">분위기 장전 완료💘
+청순 데이트룩.zip</textarea>
+    <div class="lbl">작은 글씨 (부제, 비워도 됨)</div>
+    <textarea id="sub" rows="1">마음에 드는 룩은 무조건 저장하기!</textarea>
+    <div class="lbl">이모지 · 특수문자 (누르면 커서 자리에 들어가요)</div>
+    <div id="emojis"></div>
+  </section>
+
+  <section class="panel" id="p-font">
+    <p class="hint" style="margin-top:0">눌러서 바로 적용해 보세요. 미리보기는 지금 쓴 제목으로 보여줘요.</p>
+    <div id="fontList"></div>
+    <div class="lbl">내 글꼴 쓰기 (산돌구름 등)</div>
+    <label class="bigbtn">글꼴 파일 올리기 (.ttf .otf .woff)<input type="file" id="fontFile" accept=".ttf,.otf,.woff,.woff2"></label>
+    <div class="chips" style="margin-top:8px"><button id="localFonts">이 컴퓨터에 설치된 글꼴 불러오기</button></div>
+    <p class="hint" id="fontInfo">산돌구름 글꼴은 웹에 넣을 수 없어서, 산돌구름 앱으로 PC에 설치한 뒤 위 버튼으로 불러오세요 (PC 크롬·엣지).</p>
+  </section>
+
+  <section class="panel" id="p-style">
+    <div class="lbl">굵기</div>
+    <div class="chips" id="weights">
+      <button data-v="300">얇게</button><button data-v="400">보통</button><button data-v="500">중간</button>
+      <button data-v="600" class="on">약간 굵게</button><button data-v="700">굵게</button><button data-v="800">아주 굵게</button>
+    </div>
+    <div class="row"><span>크기</span><input type="range" id="size" min="20" max="200" value="72"></div>
+    <div class="row"><span>부제 크기</span><input type="range" id="subRatio" min="25" max="80" value="45"></div>
+    <div class="row"><span>줄 간격</span><input type="range" id="lineH" min="100" max="180" value="125"></div>
+    <div class="row"><span>글자색</span><input type="color" id="color" value="#ffffff"></div>
+    <div class="row"><span>그림자</span><input type="range" id="shadow" min="0" max="40" value="14"></div>
+    <div class="row"><span>테두리</span><input type="range" id="strokeW" min="0" max="20" value="0"><input type="color" id="stroke" value="#000000"></div>
+  </section>
+
+  <section class="panel" id="p-pos">
+    <div class="lbl">빠른 위치</div>
+    <div id="presets"></div>
+    <div class="lbl">직접 지정 (px) · 미리보기에서 글자를 끌어도 돼요</div>
+    <div class="xy">
+      <label>가로 X<input type="number" id="px" inputmode="numeric"></label>
+      <label>세로 Y<input type="number" id="py" inputmode="numeric"></label>
+    </div>
+    <div class="row"><span>정렬</span>
+      <div class="chips" id="aligns"><button data-v="left" class="on">왼쪽</button><button data-v="center">가운데</button><button data-v="right">오른쪽</button></div>
+    </div>
+  </section>
+</div>
+
+<!-- 눈누 무료 웹폰트 목록 (window.NOONNU). 없으면 기본 글꼴만 보임 -->
+<script src="fonts.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), ctx = canvas.getContext('2d');
+let img = null, pos = { x: 0, y: 0 }, dragging = false, offset = { x: 0, y: 0 };
+let weight = '600', align = 'left';
+const EMOJI_FALLBACK = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
+const q = fam => `"${fam.replace(/"/g, '')}"`;
+
+// 탭 전환
+$('tabs').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#tabs button, .panel').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); $(b.dataset.p).classList.add('on');
+  if (b.dataset.p === 'p-font') refreshSamples();
+};
+// 칩 버튼 묶음(하나만 선택) 공통 처리
+function chips(id, fn) {
+  $(id).onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $(id).querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    fn(b.dataset.v);
+  };
+}
+
+// ---------- 글꼴 ----------
+let fonts = [
+  { name: '프리텐다드', family: 'Pretendard', tag: '기본' },
+  ...(window.NOONNU || []).map(f => ({ name: f.name, family: f.family, css: f.css, tag: '눈누' })),
+];
+let current = fonts[0];
+const loadedCss = new Set();
+function ensureCss(f) {
+  if (!f.css || loadedCss.has(f.family)) return;
+  loadedCss.add(f.family);
+  const st = document.createElement('style');
+  st.textContent = f.css;
+  document.head.appendChild(st);
+}
+const sampleText = () => $('text').value.split('\n')[0] || '가나다 ABC';
+
+// 화면에 보이는 카드의 글꼴만 내려받음 (수백 개를 한 번에 받지 않도록)
+const io = new IntersectionObserver(entries => entries.forEach(e => {
+  if (!e.isIntersecting) return;
+  const f = e.target._font;
+  ensureCss(f);
+  e.target.querySelector('.sample').style.fontFamily = `${q(f.family)}, ${EMOJI_FALLBACK}`;
+  io.unobserve(e.target);
+}), { root: document.querySelector('.panels'), rootMargin: '300px' });
+
+function renderList() {
+  const list = $('fontList');
+  list.innerHTML = '';
+  for (const f of fonts) {
+    const d = document.createElement('div');
+    d.className = 'fcard' + (f === current ? ' on' : '');
+    d.innerHTML = '<div class="sample"></div><div class="name"></div>';
+    d.querySelector('.sample').textContent = sampleText();
+    d.querySelector('.name').textContent = `${f.name} · ${f.tag}`;
+    d._font = f;
+    d.onclick = () => selectFont(f);
+    list.appendChild(d);
+    io.observe(d);
+  }
+}
+function refreshSamples() {
+  const t = sampleText();
+  document.querySelectorAll('#fontList .sample').forEach(s => s.textContent = t);
+}
+function selectFont(f) {
+  current = f;
+  ensureCss(f);
+  document.querySelectorAll('.fcard').forEach(c => c.classList.toggle('on', c._font === f));
+  Promise.all([document.fonts.load(`${weight} 40px ${q(f.family)}`, '가A'), document.fonts.load(`400 40px ${q(f.family)}`, '가A')])
+    .finally(draw);
+}
+
+// PC에 설치된 글꼴 (산돌구름 앱으로 설치한 글꼴 포함). 크롬·엣지 데스크톱만
+if (!window.queryLocalFonts) $('localFonts').parentElement.style.display = 'none';
+$('localFonts').onclick = async () => {
+  try {
+    const list = await queryLocalFonts();
+    const seen = new Set(fonts.map(f => f.family));
+    const added = [];
+    for (const lf of list) {
+      if (seen.has(lf.family)) continue;
+      seen.add(lf.family);
+      added.push({ name: lf.family, family: lf.family, tag: '내 컴퓨터' });
+    }
+    fonts = [fonts[0], ...added, ...fonts.slice(1)];
+    $('fontInfo').textContent = `이 컴퓨터 글꼴 ${added.length}개를 목록 맨 위에 넣었어요.`;
+    renderList();
+  } catch (e) { $('fontInfo').textContent = '글꼴 접근이 허용되지 않았어요: ' + e.message; }
+};
+$('fontFile').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const family = 'up-' + file.name.replace(/\.[^.]+$/, '');
+    const face = new FontFace(family, await file.arrayBuffer());
+    await face.load();
+    document.fonts.add(face);
+    const f = { name: file.name, family, tag: '올린 파일' };
+    fonts.splice(1, 0, f);
+    renderList();
+    selectFont(f);
+  } catch (err) { $('fontInfo').textContent = '글꼴 파일을 읽지 못했어요: ' + err.message; }
+};
+
+// ---------- 이모지 · 특수문자 ----------
+const EMOJIS = '💘 💗 💖 💕 💓 🩷 🤍 🖤 ❤️ 🩵 💜 🎀 🌷 🌸 🌹 💐 🫧 ❄️ ☃️ 🎄 ⭐ 🌟 ✨ ☁️ 🌙 ☕ 🍰 🍓 🧸 👗 👠 👜 💄 💍 📸 🛍️ 🏷️ 💬 🔥 👍 😍 🥰 😘 🤭 🙈 🥹 ˚ ･ ꒰ ꒱ ˚.* ⋆ ✧ ✦ ⊹ ♡ ♥ ☆ ★ ✿ ❀ ♪ ♫ ° · • ‧ ⁺ ₊ ˖ ᐟ 〰 ∞ ✓ ★彡 ʚ ɞ ꕤ 𖤐 ⟡ .zip ㅣ 「 」 『 』 → ← ↓ ↑'.split(' ');
+EMOJIS.forEach(ch => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = ch;
+  b.onpointerdown = e => e.preventDefault(); // 입력칸 커서·키보드 유지
+  b.onclick = () => insertAtCursor(ch);
+  $('emojis').appendChild(b);
+});
+let lastBox = $('text');
+['text', 'sub'].forEach(id => $(id).addEventListener('focus', () => lastBox = $(id)));
+function insertAtCursor(ch) {
+  const t = lastBox, s = t.selectionStart ?? t.value.length, e = t.selectionEnd ?? s;
+  t.value = t.value.slice(0, s) + ch + t.value.slice(e);
+  t.selectionStart = t.selectionEnd = s + ch.length;
+  draw();
+}
+
+// ---------- 그리기 ----------
+function lines() {
+  const size = +$('size').value, subSize = Math.round(size * $('subRatio').value / 100);
+  return [
+    ...$('text').value.split('\n').map(t => ({ t, size, weight })),
+    ...($('sub').value.trim() ? $('sub').value.split('\n').map((t, i) => ({ t, size: subSize, weight: 400, gap: i ? 0 : size * 0.25 })) : []),
+  ];
+}
+const lineH = () => $('lineH').value / 100;
+const textHeight = () => lines().reduce((h, l) => h + l.size * lineH() + (l.gap || 0), 0);
+
+function draw() {
+  if (document.activeElement !== $('px') && document.activeElement !== $('py')) { $('px').value = Math.round(pos.x); $('py').value = Math.round(pos.y); }
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (img) {
+    const s = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
+    const w = img.naturalWidth * s, h = img.naturalHeight * s;
+    ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+  } else { ctx.fillStyle = '#b9aea4'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+
+  const family = `${q(current.family)}, ${EMOJI_FALLBACK}`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'top';
+  ctx.lineJoin = 'round';
+  // pos = 글자 묶음의 정렬 기준점, 아래 끝
+  let y = pos.y - textHeight();
+  const sw = +$('strokeW').value;
+  for (const l of lines()) {
+    y += l.gap || 0;
+    ctx.font = `${l.weight} ${l.size}px ${family}`;
+    if (sw > 0) { ctx.lineWidth = sw; ctx.strokeStyle = $('stroke').value; ctx.strokeText(l.t, pos.x, y); }
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = +$('shadow').value;
+    ctx.fillStyle = $('color').value;
+    ctx.fillText(l.t, pos.x, y);
+    ctx.shadowBlur = 0;
+    y += l.size * lineH();
+  }
+}
+
+// ---------- 위치 ----------
+let preset = ['bottom', 'left'];
+const M = 50; // 가장자리 여백
+function resetPos() {
+  const [v, h] = preset;
+  setAlign(h);
+  pos = {
+    x: h === 'left' ? M : h === 'right' ? canvas.width - M : canvas.width / 2,
+    y: v === 'top' ? M + textHeight() : v === 'middle' ? (canvas.height + textHeight()) / 2 : canvas.height - M,
+  };
+}
+function setAlign(a) {
+  align = a;
+  $('aligns').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === a));
+}
+[['top','left','↖ 왼쪽 위'],['top','center','↑ 위'],['top','right','↗ 오른쪽 위'],
+ ['middle','left','← 왼쪽'],['middle','center','● 가운데'],['middle','right','→ 오른쪽'],
+ ['bottom','left','↙ 왼쪽 아래'],['bottom','center','↓ 아래'],['bottom','right','↘ 오른쪽 아래']]
+  .forEach(([v, h, label]) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label;
+    if (v === 'bottom' && h === 'left') b.className = 'on';
+    b.onclick = () => {
+      $('presets').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+      preset = [v, h]; resetPos(); draw();
+    };
+    $('presets').appendChild(b);
+  });
+['px', 'py'].forEach(id => $(id).addEventListener('input', () => { pos = { x: +$('px').value, y: +$('py').value }; draw(); }));
+chips('aligns', v => { preset[1] = v; resetPos(); draw(); });
+
+// ---------- 입력 연결 ----------
+$('file').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const i = new Image();
+  i.onload = () => { img = i; draw(); };
+  i.src = URL.createObjectURL(f);
+};
+['size', 'subRatio', 'lineH', 'color', 'stroke', 'strokeW', 'shadow', 'sub'].forEach(id => $(id).addEventListener('input', draw));
+$('text').addEventListener('input', () => { draw(); refreshSamples(); });
+chips('weights', v => { weight = v; selectFont(current); });
+chips('ratios', v => setRatio(+v));
+
+function toCanvas(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+}
+canvas.addEventListener('pointerdown', e => {
+  const p = toCanvas(e);
+  dragging = true; offset = { x: pos.x - p.x, y: pos.y - p.y };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const p = toCanvas(e);
+  pos = { x: p.x + offset.x, y: p.y + offset.y };
+  draw();
+});
+canvas.addEventListener('pointerup', () => dragging = false);
+canvas.addEventListener('pointercancel', () => dragging = false);
+
+// 폰: 공유 창 → '이미지 저장'으로 사진첩에 저장. 안 되면 파일 다운로드
+$('download').onclick = () => canvas.toBlob(async blob => {
+  const name = `insta-${canvas.width}x${canvas.height}.png`;
+  const file = new File([blob], name, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.download = name;
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}, 'image/png');
+
+function setRatio(h) {
+  canvas.width = 1080; canvas.height = h;
+  resetPos(); draw();
+}
+setRatio(1350);
+renderList();
+selectFont(current);
+</script>
+</body>
+</html>
