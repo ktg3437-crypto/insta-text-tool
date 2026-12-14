@@ -167,9 +167,12 @@
   </section>
 
   <section class="panel" id="p-pos">
+    <div class="lbl">움직일 글자</div>
+    <div class="chips" id="targets"><button data-v="title" class="on">큰 글씨 (제목)</button><button data-v="sub">작은 글씨 (부제)</button></div>
+    <p class="hint">미리보기에서 글자를 직접 끌어도 돼요. 끈 글자가 자동으로 선택돼요.</p>
     <div class="lbl">빠른 위치</div>
     <div id="presets"></div>
-    <div class="lbl">직접 지정 (px) · 미리보기에서 글자를 끌어도 돼요</div>
+    <div class="lbl">직접 지정 (px)</div>
     <div class="xy">
       <label>가로 X<input type="number" id="px" inputmode="numeric"></label>
       <label>세로 Y<input type="number" id="py" inputmode="numeric"></label>
@@ -185,8 +188,8 @@
 <script>
 const $ = id => document.getElementById(id);
 const canvas = $('canvas'), ctx = canvas.getContext('2d');
-let img = null, pos = { x: 0, y: 0 }, dragging = false, offset = { x: 0, y: 0 };
-let weight = '600', align = 'left';
+let img = null, dragging = false, offset = { x: 0, y: 0 };
+let weight = '600';
 const EMOJI_FALLBACK = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
 const q = fam => `"${fam.replace(/"/g, '')}"`;
 
@@ -196,6 +199,7 @@ $('tabs').onclick = e => {
   document.querySelectorAll('#tabs button, .panel').forEach(x => x.classList.remove('on'));
   b.classList.add('on'); $(b.dataset.p).classList.add('on');
   if (b.dataset.p === 'p-font') refreshSamples();
+  draw(); // 위치 탭 점선 표시 켜고 끄기
 };
 // 칩 버튼 묶음(하나만 선택) 공통 처리
 function chips(id, fn) {
@@ -309,75 +313,125 @@ function insertAtCursor(ch) {
 }
 
 // ---------- 그리기 ----------
-function lines() {
-  const size = +$('size').value, subSize = Math.round(size * $('subRatio').value / 100);
-  return [
-    ...$('text').value.split('\n').map(t => ({ t, size, weight })),
-    ...($('sub').value.trim() ? $('sub').value.split('\n').map((t, i) => ({ t, size: subSize, weight: 400, gap: i ? 0 : size * 0.25 })) : []),
-  ];
-}
+// 제목·부제는 각자 위치(정렬 기준점, 글자 묶음의 아래 끝)·정렬·빠른 위치를 가짐
+const blocks = {
+  title: { pos: { x: 0, y: 0 }, align: 'left', preset: 'bottom-left' },
+  sub:   { pos: { x: 0, y: 0 }, align: 'left', preset: 'bottom-left' },
+};
+let target = 'title';
+let exporting = false;
 const lineH = () => $('lineH').value / 100;
-const textHeight = () => lines().reduce((h, l) => h + l.size * lineH() + (l.gap || 0), 0);
+const family = () => `${q(current.family)}, ${EMOJI_FALLBACK}`;
+function blockLines(k) {
+  const size = +$('size').value;
+  if (k === 'title') return $('text').value.split('\n').map(t => ({ t, size, weight }));
+  if (!$('sub').value.trim()) return [];
+  const s = Math.round(size * $('subRatio').value / 100);
+  return $('sub').value.split('\n').map(t => ({ t, size: s, weight: 400 }));
+}
+const blockHeight = k => blockLines(k).reduce((h, l) => h + l.size * lineH(), 0);
+
+// 글자 묶음이 차지하는 사각형 (끌기 판정·선택 표시용)
+function blockBox(k) {
+  const b = blocks[k];
+  let w = 0;
+  for (const l of blockLines(k)) { ctx.font = `${l.weight} ${l.size}px ${family()}`; w = Math.max(w, ctx.measureText(l.t).width); }
+  const h = blockHeight(k);
+  const x = b.align === 'left' ? b.pos.x : b.align === 'right' ? b.pos.x - w : b.pos.x - w / 2;
+  return { x, y: b.pos.y - h, w, h };
+}
+
+function drawBlock(k) {
+  const b = blocks[k], sw = +$('strokeW').value;
+  ctx.textAlign = b.align;
+  ctx.textBaseline = 'top';
+  ctx.lineJoin = 'round';
+  let y = b.pos.y - blockHeight(k);
+  for (const l of blockLines(k)) {
+    ctx.font = `${l.weight} ${l.size}px ${family()}`;
+    if (sw > 0) { ctx.lineWidth = sw; ctx.strokeStyle = $('stroke').value; ctx.strokeText(l.t, b.pos.x, y); }
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = +$('shadow').value;
+    ctx.fillStyle = $('color').value;
+    ctx.fillText(l.t, b.pos.x, y);
+    ctx.shadowBlur = 0;
+    y += l.size * lineH();
+  }
+}
 
 function draw() {
-  if (document.activeElement !== $('px') && document.activeElement !== $('py')) { $('px').value = Math.round(pos.x); $('py').value = Math.round(pos.y); }
+  const p = blocks[target].pos;
+  if (document.activeElement !== $('px') && document.activeElement !== $('py')) { $('px').value = Math.round(p.x); $('py').value = Math.round(p.y); }
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (img) {
     const s = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
     const w = img.naturalWidth * s, h = img.naturalHeight * s;
     ctx.drawImage(img, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
   } else { ctx.fillStyle = '#b9aea4'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
-
-  const family = `${q(current.family)}, ${EMOJI_FALLBACK}`;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'top';
-  ctx.lineJoin = 'round';
-  // pos = 글자 묶음의 정렬 기준점, 아래 끝
-  let y = pos.y - textHeight();
-  const sw = +$('strokeW').value;
-  for (const l of lines()) {
-    y += l.gap || 0;
-    ctx.font = `${l.weight} ${l.size}px ${family}`;
-    if (sw > 0) { ctx.lineWidth = sw; ctx.strokeStyle = $('stroke').value; ctx.strokeText(l.t, pos.x, y); }
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = +$('shadow').value;
-    ctx.fillStyle = $('color').value;
-    ctx.fillText(l.t, pos.x, y);
-    ctx.shadowBlur = 0;
-    y += l.size * lineH();
+  drawBlock('title');
+  drawBlock('sub');
+  // 위치 탭에서는 지금 움직이는 글자에 점선 표시 (저장 이미지에는 안 들어감)
+  if (!exporting && $('p-pos').classList.contains('on') && blockLines(target).length) {
+    const r = blockBox(target);
+    ctx.save();
+    ctx.setLineDash([12, 8]); ctx.lineWidth = 3; ctx.strokeStyle = '#ffb9cb';
+    ctx.strokeRect(r.x - 12, r.y - 10, r.w + 24, r.h + 16);
+    ctx.restore();
   }
 }
 
 // ---------- 위치 ----------
-let preset = ['bottom', 'left'];
-const M = 50; // 가장자리 여백
-function resetPos() {
-  const [v, h] = preset;
-  setAlign(h);
-  pos = {
-    x: h === 'left' ? M : h === 'right' ? canvas.width - M : canvas.width / 2,
-    y: v === 'top' ? M + textHeight() : v === 'middle' ? (canvas.height + textHeight()) / 2 : canvas.height - M,
-  };
+const M = 50;             // 가장자리 여백
+const GAP = () => +$('size').value * 0.25; // 같은 칸에 놓일 때 제목과 부제 사이 간격
+// 빠른 위치 → 좌표. 제목과 부제가 같은 칸이면 겹치지 않게 제목 위·부제 아래로 쌓음
+function placeBlock(k) {
+  const b = blocks[k], [v, h] = b.preset.split('-');
+  b.align = h;
+  const W = canvas.width, H = canvas.height;
+  const hT = blockHeight('title'), hS = blockHeight('sub');
+  const stacked = blocks.title.preset === blocks.sub.preset && hS > 0 && hT > 0;
+  const total = stacked ? hT + GAP() + hS : blockHeight(k);
+  const top = v === 'top' ? M : v === 'middle' ? (H - total) / 2 : H - M - total;
+  let y = top + blockHeight(k);                       // 혼자 있거나 제목일 때
+  if (stacked && k === 'sub') y = top + hT + GAP() + hS;
+  b.pos = { x: h === 'left' ? M : h === 'right' ? W - M : W / 2, y };
 }
-function setAlign(a) {
-  align = a;
-  $('aligns').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === a));
+function placeAll() { placeBlock('title'); placeBlock('sub'); }
+// 위치 탭 버튼들이 지금 선택된 글자의 상태를 보여주도록
+function syncPosUI() {
+  const b = blocks[target];
+  $('targets').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === target));
+  $('presets').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === b.preset));
+  $('aligns').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === b.align));
 }
-[['top','left','↖ 왼쪽 위'],['top','center','↑ 위'],['top','right','↗ 오른쪽 위'],
- ['middle','left','← 왼쪽'],['middle','center','● 가운데'],['middle','right','→ 오른쪽'],
- ['bottom','left','↙ 왼쪽 아래'],['bottom','center','↓ 아래'],['bottom','right','↘ 오른쪽 아래']]
-  .forEach(([v, h, label]) => {
+function selectTarget(k) { target = k; syncPosUI(); draw(); }
+
+[['top-left','↖ 왼쪽 위'],['top-center','↑ 위'],['top-right','↗ 오른쪽 위'],
+ ['middle-left','← 왼쪽'],['middle-center','● 가운데'],['middle-right','→ 오른쪽'],
+ ['bottom-left','↙ 왼쪽 아래'],['bottom-center','↓ 아래'],['bottom-right','↘ 오른쪽 아래']]
+  .forEach(([v, label]) => {
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = label;
-    if (v === 'bottom' && h === 'left') b.className = 'on';
+    b.type = 'button'; b.textContent = label; b.dataset.v = v;
     b.onclick = () => {
-      $('presets').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-      preset = [v, h]; resetPos(); draw();
+      blocks[target].preset = v;
+      // 다른 글자와 같은 칸이 되면 둘 다 다시 쌓아야 겹치지 않음
+      if (blocks.title.preset === blocks.sub.preset) placeAll(); else placeBlock(target);
+      syncPosUI(); draw();
     };
     $('presets').appendChild(b);
   });
-['px', 'py'].forEach(id => $(id).addEventListener('input', () => { pos = { x: +$('px').value, y: +$('py').value }; draw(); }));
-chips('aligns', v => { preset[1] = v; resetPos(); draw(); });
+['px', 'py'].forEach(id => $(id).addEventListener('input', () => {
+  blocks[target].pos = { x: +$('px').value, y: +$('py').value };
+  blocks[target].preset = ''; syncPosUI(); draw();
+}));
+$('targets').onclick = e => { const b = e.target.closest('button'); if (b) selectTarget(b.dataset.v); };
+$('aligns').onclick = e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  const b = blocks[target];
+  if (b.preset) { b.preset = b.preset.split('-')[0] + '-' + btn.dataset.v; placeBlock(target); }
+  else b.align = btn.dataset.v;   // 직접 옮긴 글자는 자리는 그대로, 정렬만 바꿈
+  syncPosUI(); draw();
+};
 
 // ---------- 입력 연결 ----------
 $('file').onchange = e => {
@@ -387,8 +441,11 @@ $('file').onchange = e => {
   i.onload = () => { img = i; draw(); };
   i.src = URL.createObjectURL(f);
 };
-['size', 'subRatio', 'lineH', 'color', 'stroke', 'strokeW', 'shadow', 'sub'].forEach(id => $(id).addEventListener('input', draw));
-$('text').addEventListener('input', () => { draw(); refreshSamples(); });
+// 글자 크기·줄 수가 바뀌면, 빠른 위치에 둔 글자는 자리를 다시 계산 (직접 옮긴 글자는 그대로)
+function relayout() { ['title', 'sub'].forEach(k => blocks[k].preset && placeBlock(k)); draw(); }
+['color', 'stroke', 'strokeW', 'shadow'].forEach(id => $(id).addEventListener('input', draw));
+['size', 'subRatio', 'lineH', 'sub'].forEach(id => $(id).addEventListener('input', relayout));
+$('text').addEventListener('input', () => { relayout(); refreshSamples(); });
 chips('weights', v => { weight = v; selectFont(current); });
 chips('ratios', v => setRatio(+v));
 
@@ -396,22 +453,33 @@ function toCanvas(e) {
   const r = canvas.getBoundingClientRect();
   return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
 }
+// 누른 곳에 있는 글자를 집어서 끌기 (부제가 작으니 먼저 판정). 빈 곳이면 지금 선택된 글자를 끔
+function hit(k, p) {
+  if (!blockLines(k).length) return false;
+  const r = blockBox(k), pad = 30;
+  return p.x >= r.x - pad && p.x <= r.x + r.w + pad && p.y >= r.y - pad && p.y <= r.y + r.h + pad;
+}
 canvas.addEventListener('pointerdown', e => {
   const p = toCanvas(e);
-  dragging = true; offset = { x: pos.x - p.x, y: pos.y - p.y };
+  const k = hit('sub', p) ? 'sub' : hit('title', p) ? 'title' : target;
+  if (k !== target) { target = k; syncPosUI(); }
+  const b = blocks[target];
+  dragging = true; offset = { x: b.pos.x - p.x, y: b.pos.y - p.y };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', e => {
   if (!dragging) return;
-  const p = toCanvas(e);
-  pos = { x: p.x + offset.x, y: p.y + offset.y };
+  const p = toCanvas(e), b = blocks[target];
+  b.pos = { x: p.x + offset.x, y: p.y + offset.y };
+  if (b.preset) { b.preset = ''; syncPosUI(); }
   draw();
 });
 canvas.addEventListener('pointerup', () => dragging = false);
 canvas.addEventListener('pointercancel', () => dragging = false);
 
 // 폰: 공유 창 → '이미지 저장'으로 사진첩에 저장. 안 되면 파일 다운로드
-$('download').onclick = () => canvas.toBlob(async blob => {
+$('download').onclick = () => { exporting = true; draw(); canvas.toBlob(save, 'image/png'); exporting = false; draw(); };
+const save = async blob => {
   const name = `insta-${canvas.width}x${canvas.height}.png`;
   const file = new File([blob], name, { type: 'image/png' });
   if (navigator.canShare && navigator.canShare({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
@@ -422,11 +490,11 @@ $('download').onclick = () => canvas.toBlob(async blob => {
   a.href = URL.createObjectURL(blob);
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}, 'image/png');
+};
 
 function setRatio(h) {
   canvas.width = 1080; canvas.height = h;
-  resetPos(); draw();
+  placeAll(); syncPosUI(); draw();
 }
 setRatio(1350);
 renderList();
